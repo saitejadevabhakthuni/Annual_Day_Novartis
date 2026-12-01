@@ -1,14 +1,11 @@
 import base64
 import html
-from io import BytesIO
+from io import BytesIO, StringIO
 
 import pandas as pd
 import qrcode
+import requests
 import streamlit as st
-from snowflake.snowpark.context import get_active_session
-import snowflake.connector
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.serialization import Encoding, PrivateFormat, NoEncryption
 
 
 # ============================================================
@@ -27,11 +24,7 @@ st.set_page_config(
 # CONFIGURATION
 # ============================================================
 
-SNOWFLAKE_TABLE = "COM_US_IMDNA_ADL.AWB_INTERM.EMPLOYEES_521_DATA_RAW"
-
-# IMPORTANT:
-# If you are using get_active_session(), this app must run inside Snowflake Streamlit.
-# Replace this with the actual Snowflake Streamlit app URL.
+# Public Streamlit app URL
 APP_URL = "https://novartis-anuual---day.streamlit.app/"
 
 # Phones that open the page via QR get ?src=qr,
@@ -40,8 +33,7 @@ QR_TARGET = f"{APP_URL}?src=qr"
 
 opened_from_qr = st.query_params.get("src") == "qr"
 
-# Set to True only while debugging.
-# Change to False before final event usage.
+# Set True while testing, False for final event use.
 DEBUG_ERRORS = True
 
 
@@ -494,7 +486,7 @@ div[data-testid="stAlert"] {
 
 
 # ============================================================
-# LOAD EMPLOYEE DATA FROM SNOWFLAKE
+# LOAD EMPLOYEE DATA FROM SHAREPOINT OR ONEDRIVE CSV
 # ============================================================
 
 def normalize_employee_data(df: pd.DataFrame) -> pd.DataFrame:
@@ -526,19 +518,39 @@ def normalize_employee_data(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+def make_download_url(url: str) -> str:
+    if "download=1" in url:
+        return url
+
+    separator = "&" if "?" in url else "?"
+    return f"{url}{separator}download=1"
+
+
 @st.cache_data(ttl=60)
 def load_data() -> pd.DataFrame:
-    session = get_active_session()
+    csv_url = st.secrets["data"]["csv_url"]
 
-    query = f"""
-        SELECT
-            "521_ID" AS "521_ID",
-            "REGISTERED" AS "REGISTERED",
-            "TYPE" AS "TYPE"
-        FROM {SNOWFLAKE_TABLE}
-    """
+    download_url = make_download_url(csv_url)
 
-    df = session.sql(query).to_pandas()
+    response = requests.get(download_url, timeout=30)
+    response.raise_for_status()
+
+    content_type = response.headers.get("Content-Type", "").lower()
+    content_start = response.content[:300].lower()
+
+    if b"<html" in content_start or "text/html" in content_type:
+        raise RuntimeError(
+            "The SharePoint or OneDrive link returned an HTML page instead of the CSV file. "
+            "The link likely requires login or is not a direct CSV download link."
+        )
+
+    csv_content = response.content.decode("utf-8-sig")
+
+    df = pd.read_csv(
+        StringIO(csv_content),
+        dtype=str,
+        keep_default_na=False,
+    )
 
     return normalize_employee_data(df)
 
@@ -608,7 +620,7 @@ except ValueError as error:
     st.stop()
 
 except Exception as error:
-    st.error("Unable to load the employee database from Snowflake.")
+    st.error("Unable to load the employee database.")
 
     if DEBUG_ERRORS:
         st.exception(error)
