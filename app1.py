@@ -24,16 +24,17 @@ st.set_page_config(
 # CONFIGURATION
 # ============================================================
 
-# Public Streamlit app URL
 APP_URL = "https://novartis-anuual---day.streamlit.app/"
 
-# Phones that open the page via QR get ?src=qr,
-# so they see only the form and not the QR again.
 QR_TARGET = f"{APP_URL}?src=qr"
 
 opened_from_qr = st.query_params.get("src") == "qr"
 
-# Set True while testing, False for final event use.
+# Put your SharePoint or OneDrive CSV link here.
+# The link must be accessible without login from Streamlit Cloud.
+CSV_URL = "https://my.novartis.net/:x:/g/personal/devabsa1_novartis_net/IQBYTtkMD6yJQbYL3hls1N8wAeSaaI-jYtiALfENMKukrH4?e=vZOTKi"
+
+# Keep True while testing. Set to False before final event use.
 DEBUG_ERRORS = True
 
 
@@ -44,11 +45,6 @@ DEBUG_ERRORS = True
 st.markdown(
     """
 <style>
-
-/* ============================================================
-   PREMIUM EVENT CHECK-IN UI
-   Theme: Classic Black, Silver, Orange Gold
-   ============================================================ */
 
 #MainMenu,
 footer,
@@ -528,15 +524,29 @@ def make_download_url(url: str) -> str:
 
 @st.cache_data(ttl=60)
 def load_data() -> pd.DataFrame:
-    try:
-        csv_text = st.secrets["data"]["csv_text"]
-    except KeyError:
+    if CSV_URL == "PASTE_YOUR_CSV_LINK_HERE":
         raise RuntimeError(
-            "Missing Streamlit secret. Add [data] csv_text in Streamlit Cloud Secrets."
+            "CSV_URL is not configured. Paste your SharePoint or OneDrive CSV link into CSV_URL."
         )
 
+    download_url = make_download_url(CSV_URL)
+
+    response = requests.get(download_url, timeout=30)
+    response.raise_for_status()
+
+    content_type = response.headers.get("Content-Type", "").lower()
+    content_start = response.content[:300].lower()
+
+    if b"<html" in content_start or "text/html" in content_type:
+        raise RuntimeError(
+            "The SharePoint or OneDrive link returned an HTML page instead of the CSV file. "
+            "The link likely requires login or is not a direct CSV download link."
+        )
+
+    csv_content = response.content.decode("utf-8-sig")
+
     df = pd.read_csv(
-        StringIO(csv_text),
+        StringIO(csv_content),
         dtype=str,
         keep_default_na=False,
     )
