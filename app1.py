@@ -1,11 +1,11 @@
 import base64
 import html
 from io import BytesIO
-from pathlib import Path
-from snowflake.snowpark.context import get_active_session
+
 import pandas as pd
 import qrcode
 import streamlit as st
+from snowflake.snowpark.context import get_active_session
 
 
 # ============================================================
@@ -19,25 +19,31 @@ st.set_page_config(
     initial_sidebar_state="collapsed",
 )
 
-#CSV_FILE = Path("employees.csv")
+
+# ============================================================
+# CONFIGURATION
+# ============================================================
 
 SNOWFLAKE_TABLE = "COM_US_IMDNA_ADL.AWB_INTERM.EMPLOYEES_521_DATA_RAW"
 
-
 # IMPORTANT:
-# Replace with your exact deployed Streamlit URL.
-# Check the spelling ("anuual" vs "annual") - the QR must match exactly.
+# If you are using get_active_session(), this app must run inside Snowflake Streamlit.
+# Replace this with the actual Snowflake Streamlit app URL.
 APP_URL = "https://novartis-anuual---day.streamlit.app/"
 
 # Phones that open the page via QR get ?src=qr,
-# so they see only the form (not the QR again).
+# so they see only the form and not the QR again.
 QR_TARGET = f"{APP_URL}?src=qr"
 
 opened_from_qr = st.query_params.get("src") == "qr"
 
+# Set to True only while debugging.
+# Change to False before final event usage.
+DEBUG_ERRORS = True
+
 
 # ============================================================
-# PAGE STYLE  (Orange / Black / Silver theme)
+# PAGE STYLE
 # ============================================================
 
 st.markdown(
@@ -49,9 +55,6 @@ st.markdown(
    Theme: Classic Black, Silver, Orange Gold
    ============================================================ */
 
-
-/* ---------- Hide Streamlit default elements ---------- */
-
 #MainMenu,
 footer,
 header {
@@ -62,9 +65,6 @@ div[data-testid="InputInstructions"] {
     display: none;
 }
 
-
-/* ---------- Global page background ---------- */
-
 .stApp {
     background:
         radial-gradient(circle at top left, rgba(255, 122, 0, 0.22), transparent 32%),
@@ -73,9 +73,6 @@ div[data-testid="InputInstructions"] {
     background-attachment: fixed !important;
     color: #ffffff;
 }
-
-
-/* ---------- Premium top accent ---------- */
 
 .stApp::before {
     content: "";
@@ -96,17 +93,11 @@ div[data-testid="InputInstructions"] {
     box-shadow: 0 0 22px rgba(255, 139, 24, 0.65);
 }
 
-
-/* ---------- Page container ---------- */
-
 .block-container {
     max-width: 560px;
     padding-top: 3rem;
     padding-bottom: 2.5rem;
 }
-
-
-/* ---------- Header ---------- */
 
 .main-title {
     text-align: center;
@@ -130,9 +121,6 @@ div[data-testid="InputInstructions"] {
     margin-bottom: 28px;
     letter-spacing: 0.3px;
 }
-
-
-/* ---------- Shared premium card ---------- */
 
 .qr-card,
 div[data-testid="stForm"] {
@@ -165,9 +153,6 @@ div[data-testid="stForm"]::before {
         );
     pointer-events: none;
 }
-
-
-/* ---------- QR Card ---------- */
 
 .qr-card {
     text-align: center;
@@ -204,9 +189,6 @@ div[data-testid="stForm"]::before {
     margin-top: 6px;
 }
 
-
-/* ---------- Divider ---------- */
-
 .divider {
     display: flex;
     align-items: center;
@@ -235,9 +217,6 @@ div[data-testid="stForm"]::before {
         inset 0 1px 0 rgba(255, 255, 255, 0.45);
 }
 
-
-/* ---------- Form ---------- */
-
 div[data-testid="stForm"] {
     animation: cardIn 0.35s ease-out;
 }
@@ -250,9 +229,6 @@ div[data-testid="stForm"] {
     margin-bottom: 12px;
     letter-spacing: 0.3px;
 }
-
-
-/* Text input wrapper */
 
 div[data-testid="stTextInput"] {
     margin-top: 4px;
@@ -299,9 +275,6 @@ div[data-testid="stTextInput"] input::placeholder {
     -webkit-text-fill-color: #9a9da4 !important;
 }
 
-
-/* Submit button */
-
 div[data-testid="stFormSubmitButton"] button {
     height: 58px;
     width: 100%;
@@ -337,16 +310,10 @@ div[data-testid="stFormSubmitButton"] button:active {
     transform: translateY(1px);
 }
 
-
-/* ---------- Alerts ---------- */
-
 div[data-testid="stAlert"] {
     border-radius: 16px !important;
     border: 1px solid rgba(255, 154, 36, 0.55) !important;
 }
-
-
-/* ---------- Result cards ---------- */
 
 .result-card {
     position: relative;
@@ -434,9 +401,6 @@ div[data-testid="stAlert"] {
     letter-spacing: 0.5px;
 }
 
-
-/* ---------- Footer ---------- */
-
 .footer-text {
     text-align: center;
     color: #d2d5da;
@@ -450,9 +414,6 @@ div[data-testid="stAlert"] {
     color: #ffb347;
     font-weight: 850;
 }
-
-
-/* ---------- Animations ---------- */
 
 @keyframes cardIn {
     from {
@@ -476,11 +437,7 @@ div[data-testid="stAlert"] {
     }
 }
 
-
-/* ---------- Mobile ---------- */
-
 @media (max-width: 600px) {
-
     .block-container {
         padding-left: 16px;
         padding-right: 16px;
@@ -532,19 +489,12 @@ div[data-testid="stAlert"] {
     unsafe_allow_html=True,
 )
 
-# ============================================================
-# LOAD CSV
-# ============================================================
 
 # ============================================================
 # LOAD EMPLOYEE DATA FROM SNOWFLAKE
 # ============================================================
 
-SNOWFLAKE_TABLE = "COM_US_IMDNA_ADL.AWB_INTERM.EMPLOYEES_521_DATA_RAW"
-
-
 def normalize_employee_data(df: pd.DataFrame) -> pd.DataFrame:
-    # Clean column names
     df.columns = df.columns.astype(str).str.strip().str.upper()
 
     required_columns = {"521_ID", "REGISTERED", "TYPE"}
@@ -557,11 +507,9 @@ def normalize_employee_data(df: pd.DataFrame) -> pd.DataFrame:
 
     df = df[["521_ID", "REGISTERED", "TYPE"]].copy()
 
-    # Normalize data
     for col in ["521_ID", "REGISTERED", "TYPE"]:
         df[col] = df[col].astype(str).str.strip().str.upper()
 
-    # Rename back to app-expected names
     df = df.rename(
         columns={
             "REGISTERED": "Registered",
@@ -569,7 +517,6 @@ def normalize_employee_data(df: pd.DataFrame) -> pd.DataFrame:
         }
     )
 
-    # Remove empty IDs and duplicates
     df = df[df["521_ID"] != ""]
     df = df.drop_duplicates(subset=["521_ID"], keep="first")
 
@@ -582,7 +529,9 @@ def load_data() -> pd.DataFrame:
 
     query = f"""
         SELECT
-            *
+            "521_ID" AS "521_ID",
+            "REGISTERED" AS "REGISTERED",
+            "TYPE" AS "TYPE"
         FROM {SNOWFLAKE_TABLE}
     """
 
@@ -592,12 +541,11 @@ def load_data() -> pd.DataFrame:
 
 
 # ============================================================
-# GENERATE QR (base64 for exact centering)
+# GENERATE QR
 # ============================================================
 
 @st.cache_data
 def generate_qr_base64(url: str) -> str:
-
     qr = qrcode.QRCode(
         version=1,
         error_correction=qrcode.constants.ERROR_CORRECT_M,
@@ -617,11 +565,10 @@ def generate_qr_base64(url: str) -> str:
 
 
 # ============================================================
-# RESULT CARD (ACCEPTED / REJECTED)
+# RESULT CARD
 # ============================================================
 
 def show_result(accepted: bool, entered_id: str) -> None:
-
     if accepted:
         css_class = "ok"
         icon = "✓"
@@ -653,16 +600,16 @@ def show_result(accepted: bool, entered_id: str) -> None:
 try:
     df = load_data()
 
-except FileNotFoundError:
-    st.error("Employee database is currently unavailable.")
-    st.stop()
-
 except ValueError as error:
     st.error(f"Database configuration error: {error}")
     st.stop()
 
-except Exception:
-    st.error("Unable to load the employee database. Please try again later.")
+except Exception as error:
+    st.error("Unable to load the employee database from Snowflake.")
+
+    if DEBUG_ERRORS:
+        st.exception(error)
+
     st.stop()
 
 
@@ -684,11 +631,10 @@ st.markdown(
 
 
 # ============================================================
-# QR CODE (kiosk / display screen only)
+# QR CODE
 # ============================================================
 
 if not opened_from_qr:
-
     qr_b64 = generate_qr_base64(QR_TARGET)
 
     st.markdown(
@@ -707,7 +653,6 @@ if not opened_from_qr:
 # ============================================================
 
 with st.form("verification_form", clear_on_submit=False):
-
     st.markdown(
         '<div class="form-label">Enter your 521 ID</div>',
         unsafe_allow_html=True,
@@ -737,7 +682,6 @@ with st.form("verification_form", clear_on_submit=False):
 # ============================================================
 
 if submitted:
-
     entered_id = employee_id.strip().upper()
 
     if not entered_id:
