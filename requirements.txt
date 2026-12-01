@@ -3,3 +3,5 @@ qrcode
 streamlit>=1.30
 qrcode[pil]
 snowflake-snowpark-python
+snowflake-connector-python[pandas]
+cryptography
