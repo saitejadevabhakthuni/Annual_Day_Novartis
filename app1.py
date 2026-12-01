@@ -27,7 +27,7 @@ SNOWFLAKE_TABLE = "COM_US_IMDNA_ADL.AWB_INTERM.EMPLOYEES_521_DATA_RAW"
 # IMPORTANT:
 # Replace with your exact deployed Streamlit URL.
 # Check the spelling ("anuual" vs "annual") - the QR must match exactly.
-APP_URL = "https://novartis-anuual-day.streamlit.app/"
+APP_URL = "https://novartis-anuual---day.streamlit.app/"
 
 # Phones that open the page via QR get ?src=qr,
 # so they see only the form (not the QR again).
