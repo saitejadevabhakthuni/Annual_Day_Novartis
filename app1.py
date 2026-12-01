@@ -19,7 +19,10 @@ st.set_page_config(
     initial_sidebar_state="collapsed",
 )
 
-CSV_FILE = Path("employees.csv")
+#CSV_FILE = Path("employees.csv")
+
+SNOWFLAKE_TABLE = "COM_US_IMDNA_ADL.AWB_INTERM.EMPLOYEES_521_DATA_RAW"
+
 
 # IMPORTANT:
 # Replace with your exact deployed Streamlit URL.
@@ -533,22 +536,18 @@ div[data-testid="stAlert"] {
 # LOAD CSV
 # ============================================================
 
-@st.cache_data(ttl=60)
-def load_data() -> pd.DataFrame:
+# ============================================================
+# LOAD EMPLOYEE DATA FROM SNOWFLAKE
+# ============================================================
 
-    if not CSV_FILE.exists():
-        raise FileNotFoundError("employees.csv not found")
+SNOWFLAKE_TABLE = "COM_US_IMDNA_ADL.AWB_INTERM.EMPLOYEES_521_DATA_RAW"
 
-    df = pd.read_csv(
-        CSV_FILE,
-        dtype=str,
-        keep_default_na=False,
-    )
 
+def normalize_employee_data(df: pd.DataFrame) -> pd.DataFrame:
     # Clean column names
-    df.columns = df.columns.str.strip()
+    df.columns = df.columns.astype(str).str.strip().str.upper()
 
-    required_columns = {"521_ID", "Registered", "Type"}
+    required_columns = {"521_ID", "REGISTERED", "TYPE"}
     missing_columns = required_columns - set(df.columns)
 
     if missing_columns:
@@ -556,15 +555,40 @@ def load_data() -> pd.DataFrame:
             "Missing column(s): " + ", ".join(sorted(missing_columns))
         )
 
+    df = df[["521_ID", "REGISTERED", "TYPE"]].copy()
+
     # Normalize data
-    for col in ["521_ID", "Registered", "Type"]:
+    for col in ["521_ID", "REGISTERED", "TYPE"]:
         df[col] = df[col].astype(str).str.strip().str.upper()
+
+    # Rename back to app-expected names
+    df = df.rename(
+        columns={
+            "REGISTERED": "Registered",
+            "TYPE": "Type",
+        }
+    )
 
     # Remove empty IDs and duplicates
     df = df[df["521_ID"] != ""]
     df = df.drop_duplicates(subset=["521_ID"], keep="first")
 
     return df
+
+
+@st.cache_data(ttl=60)
+def load_data() -> pd.DataFrame:
+    session = get_active_session()
+
+    query = f"""
+        SELECT
+            *
+        FROM {SNOWFLAKE_TABLE}
+    """
+
+    df = session.sql(query).to_pandas()
+
+    return normalize_employee_data(df)
 
 
 # ============================================================
