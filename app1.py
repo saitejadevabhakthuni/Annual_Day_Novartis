@@ -528,26 +528,15 @@ def make_download_url(url: str) -> str:
 
 @st.cache_data(ttl=60)
 def load_data() -> pd.DataFrame:
-    csv_url = st.secrets["data"]["csv_url"]
-
-    download_url = make_download_url(csv_url)
-
-    response = requests.get(download_url, timeout=30)
-    response.raise_for_status()
-
-    content_type = response.headers.get("Content-Type", "").lower()
-    content_start = response.content[:300].lower()
-
-    if b"<html" in content_start or "text/html" in content_type:
+    try:
+        csv_text = st.secrets["data"]["csv_text"]
+    except KeyError:
         raise RuntimeError(
-            "The SharePoint or OneDrive link returned an HTML page instead of the CSV file. "
-            "The link likely requires login or is not a direct CSV download link."
+            "Missing Streamlit secret. Add [data] csv_text in Streamlit Cloud Secrets."
         )
 
-    csv_content = response.content.decode("utf-8-sig")
-
     df = pd.read_csv(
-        StringIO(csv_content),
+        StringIO(csv_text),
         dtype=str,
         keep_default_na=False,
     )
